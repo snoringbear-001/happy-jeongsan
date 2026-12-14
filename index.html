@@ -202,7 +202,7 @@ function calc(){
     let exact=0;const parts=[];
     items.forEach(i=>{if(p.on[i.id]&&i.share){exact+=i.share;parts.push(i.name)}});
     const car=cars.find(c=>c.id===p.car&&c.driver!==p.id);
-    if(car&&car.share){exact+=car.share;parts.push('카풀')}
+    if(car&&car.share){exact+=car.share;{const d=S.people.find(x=>x.id===car.driver);parts.push(`카풀(${d?d.name:'?'})`)}}
     const collect=Math.ceil(exact/1000-1e-9)*1000;
     const refund=cars.filter(c=>c.driver===p.id).reduce((a,c)=>a+c.cost,0);
     return {p,exact,collect,refund,net:collect-refund,parts};
@@ -213,7 +213,7 @@ function calc(){
   items.forEach(i=>{if(i.cost>0&&!i.n)warns.push(`'${i.name||'이름 없는 항목'}' 비용을 낼 사람이 없습니다`)});
   cars.forEach(c=>{const d=S.people.find(p=>p.id===c.driver);
     if(!d)warns.push('운전자가 정해지지 않은 차량이 있습니다');
-    else if(c.cost>0&&!c.n)warns.push(`${d.name} 차에 탄 사람이 없습니다`)});
+    else if(c.cost>0&&!c.n)warns.push(`카풀(${d.name})에 탄 사람이 없습니다`)});
   return {items,cars,rows,cost,collect,fund:collect-cost,warns};
 }
 
@@ -242,7 +242,7 @@ function renderCost(){
 function renderPeople(){
   $('plist').innerHTML=S.people.map(p=>{
     const own=S.cars.filter(c=>c.driver===p.id);
-    const opts=S.cars.filter(c=>c.driver&&c.driver!==p.id).map(c=>{const d=S.people.find(x=>x.id===c.driver);return `<option value="${c.id}"${p.car===c.id?' selected':''}>${esc(d?d.name:'?')} 차</option>`}).join('');
+    const opts=S.cars.filter(c=>c.driver&&c.driver!==p.id).map(c=>{const d=S.people.find(x=>x.id===c.driver);return `<option value="${c.id}"${p.car===c.id?' selected':''}>${esc(d?d.name:'?')}</option>`}).join('');
     return `<div class="p"><div class="ph"><input data-pname="${p.id}" value="${esc(p.name)}" aria-label="이름"><span class="amt" data-amt="${p.id}"></span><button class="x" data-pdel="${p.id}" aria-label="${esc(p.name)} 삭제">×</button></div>
     <div class="chips">${S.items.map(i=>`<button class="chip" data-tog="${p.id}|${i.id}" aria-pressed="${!!p.on[i.id]}">${esc(i.name||'항목')}</button>`).join('')}</div>
     ${own.length?`<div class="drv">🚗 운전자 · 카풀 비용 ${won(own.reduce((a,c)=>a+c.cost,0))} 환급</div>`:(opts?`<label class="carsel">카풀 탑승<select data-pcar="${p.id}"><option value="">안 탐</option>${opts}</select></label>`:'')}
@@ -259,7 +259,7 @@ function renderResult(r){
 function kakao(r){
   const L=[`[${S.title}] 정산 안내`,''];
   r.items.filter(i=>i.cost).forEach(i=>L.push(`· ${i.name} ${won(i.cost)} (${i.n}명, 1인 ${won(i.share)})`));
-  r.cars.filter(c=>c.cost).forEach(c=>{const d=S.people.find(p=>p.id===c.driver);L.push(`· 카풀(${d?d.name:'?'} 차) ${won(c.cost)} (${c.n}명, 1인 ${won(c.share)})`)});
+  r.cars.filter(c=>c.cost).forEach(c=>{const d=S.people.find(p=>p.id===c.driver);L.push(`· 카풀(${d?d.name:'?'}) ${won(c.cost)} (${c.n}명, 1인 ${won(c.share)})`)});
   L.push('','💰 낼 돈 (천원 단위 올림)');
   r.rows.forEach(x=>L.push(`${x.p.name} ${x.net<0?won(-x.net)+' 환급':won(x.net)}`));
   L.push('',`실제 비용 ${won(r.cost)} / 걷는 돈 ${won(r.collect)}`,`남는 ${won(r.fund)}은 행산 기금으로 입금합니다.`);
