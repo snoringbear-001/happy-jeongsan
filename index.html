@@ -35,6 +35,7 @@ header input{border:0;padding:0;height:auto;font-size:28px;font-weight:800;lette
 .hero b{display:block;font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1.2}
 .hero .big{grid-column:1/-1}
 .hero .big b{font-size:34px}
+.hero div[hidden]{display:none}
 .sample{font-size:12px;color:var(--mute);margin:8px 0 0}
 </style>
 <div class="wrap">
@@ -44,6 +45,8 @@ header input{border:0;padding:0;height:auto;font-size:28px;font-weight:800;lette
     <div class="big">행산 기금 입금액<b id="hFund">-</b></div>
     <div>실제 총비용<b id="hCost">-</b></div>
     <div>총 걷을 돈<b id="hCollect">-</b></div>
+    <div id="hRefWrap">운전자 환급<b id="hRef">-</b></div>
+    <div id="hNetWrap">환급 후 실제 입금<b id="hNet">-</b></div>
   </div>
   <p class="sample" id="sampleNote">예시 데이터가 들어 있습니다. '새 정산 시작'으로 비울 수 있어요.</p>
 </header>
@@ -129,11 +132,19 @@ td,th{padding:10px 4px;border-bottom:1px solid var(--line);text-align:right}
 td:first-child,th:first-child{text-align:left}
 th{font-size:13px;color:var(--mute);font-weight:600}
 td.n{font-weight:800}
+td+td{white-space:nowrap}
+@media(max-width:420px){table{font-size:14px}td,th{padding:10px 2px}}
+tr.tot td{border-top:2px solid var(--ink);border-bottom:0}
+.recon{background:var(--card);border-radius:12px;padding:6px 14px;margin-top:14px;font-size:15px}
+.recon div{display:flex;justify-content:space-between;gap:8px;padding:6px 0}
+.recon .k{border-top:1px solid var(--line);font-weight:800}
+.recon .k b{background:var(--y);color:var(--yi);border-radius:6px;padding:0 6px}
+.recon hr{border:0;border-top:1px dashed var(--line);margin:4px 0}
 td.r{color:var(--red);font-weight:800}
 .sub{display:block;font-size:12px;color:var(--mute);font-weight:400}
 .btns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:16px}
 .btns button:first-child{background:var(--y);color:var(--yi)}
-pre{white-space:pre-wrap;background:var(--card);border-radius:12px;padding:12px;font:14px/1.6 inherit;margin-top:12px}
+pre{white-space:pre-wrap;background:var(--card);border-radius:12px;padding:12px;font-size:14px;line-height:1.6;font-family:inherit;margin-top:12px}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
 </style>
@@ -141,7 +152,8 @@ pre{white-space:pre-wrap;background:var(--card);border-radius:12px;padding:12px;
 <section id="result" hidden>
   <h2>참석자별 낼 돈</h2>
   <div id="rwarn"></div>
-  <table><thead><tr><th>이름</th><th>1/n 금액</th><th>낼 돈</th></tr></thead><tbody id="rbody"></tbody></table>
+  <table><thead><tr><th>이름</th><th>걷을 돈</th><th>카풀 환급</th><th>최종</th></tr></thead><tbody id="rbody"></tbody></table>
+  <div class="recon" id="recon"></div>
   <div class="btns"><button id="copyKakao">카톡 안내문 복사</button><button id="copyTsv">시트용 표 복사</button></div>
   <p class="note">카톡 안내문은 단톡방에, 시트용 표는 구글 시트·엑셀에 붙여넣기 하세요.</p>
   <pre id="preview"></pre>
@@ -214,12 +226,15 @@ function calc(){
   cars.forEach(c=>{const d=S.people.find(p=>p.id===c.driver);
     if(!d)warns.push('운전자가 정해지지 않은 차량이 있습니다');
     else if(c.cost>0&&!c.n)warns.push(`카풀(${d.name})에 탄 사람이 없습니다`)});
-  return {items,cars,rows,cost,collect,fund:collect-cost,warns};
+  const common=items.reduce((a,i)=>a+i.cost,0),carpool=cars.reduce((a,c)=>a+c.cost,0);
+  const net=rows.reduce((a,x)=>a+x.net,0),pos=rows.reduce((a,x)=>a+Math.max(x.net,0),0),neg=pos-net;
+  return {items,cars,rows,cost,collect,common,carpool,net,pos,neg,fund:collect-cost,warns};
 }
 
 function derived(){
   const r=calc();
   for(const [a,b,v] of [['hCost','bCost',r.cost],['hCollect','bCollect',r.collect],['hFund','bFund',r.fund]]){$(a).textContent=won(v);$(b).textContent=won(v)}
+  $('hRef').textContent=won(r.carpool);$('hNet').textContent=won(r.net);$('hRefWrap').hidden=$('hNetWrap').hidden=!r.carpool;
   $('sampleNote').hidden=!S.sample;
   $('pcount').textContent=r.rows.length+'명';$('tcount').textContent=r.rows.length?r.rows.length+'명':'';
   $('icount').textContent=[...r.items.map(i=>`${i.name||'항목'} ${i.n}`),...(r.cars.length?['카풀 '+r.cars.reduce((a,c)=>a+c.n,0)]:[])].join(' · ');
@@ -252,8 +267,13 @@ function renderPeople(){
 function renderResult(r){
   r=r||calc();
   $('rwarn').innerHTML=r.warns.map(w=>`<div class="warn">${esc(w)}</div>`).join('');
-  $('rbody').innerHTML=r.rows.map(x=>`<tr><td>${esc(x.p.name)}<span class="sub">${esc(x.parts.join('·')||'부담 없음')}</span></td><td>${won(x.exact)}${x.refund?`<span class="sub">환급 ${won(x.refund)}</span>`:''}</td><td class="${x.net<0?'r':'n'}">${x.net<0?'환급 '+won(-x.net):won(x.net)}</td></tr>`).join('')+
-    `<tr><td><b>합계</b></td><td>${won(r.rows.reduce((a,x)=>a+x.exact,0))}</td><td class="n">${won(r.rows.reduce((a,x)=>a+x.net,0))}</td></tr>`;
+  const fin=x=>x.net<0?'환급 '+won(-x.net):won(x.net);
+  $('rbody').innerHTML=r.rows.map(x=>`<tr><td>${esc(x.p.name)}<span class="sub">${esc(x.parts.join('·')||'부담 없음')}</span></td><td>${won(x.collect)}<span class="sub">1/n ${won(x.exact)}</span></td><td class="${x.refund?'r':''}">${x.refund?'−'+won(x.refund):'-'}</td><td class="${x.net<0?'r':'n'}">${fin(x)}</td></tr>`).join('')+
+    `<tr class="tot"><td><b>합계</b></td><td class="n">${won(r.collect)}</td><td class="${r.carpool?'r':''}">${r.carpool?'−'+won(r.carpool):'-'}</td><td class="n">${won(r.net)}</td></tr>`;
+  $('recon').innerHTML=[
+    ['총 걷을 돈',won(r.collect)],['실제 총비용'+(r.carpool?' (카풀비 포함)':''),'−'+won(r.cost)],['행산 기금',won(r.fund),1],
+    ...(r.carpool?[['',''],['실제 입금 합계 (환급 후)',won(r.net)],['공동경비 지출 (카풀비 제외)','−'+won(r.common)],['행산 기금',won(r.fund),1]]:[])
+  ].map(([a,b,k])=>a?`<div class="${k?'k':''}"><span>${a}</span><b>${b}</b></div>`:'<hr>').join('');
   $('preview').textContent=kakao(r);
 }
 function kakao(r){
@@ -261,8 +281,10 @@ function kakao(r){
   r.items.filter(i=>i.cost).forEach(i=>L.push(`· ${i.name} ${won(i.cost)} (${i.n}명, 1인 ${won(i.share)})`));
   r.cars.filter(c=>c.cost).forEach(c=>{const d=S.people.find(p=>p.id===c.driver);L.push(`· 카풀(${d?d.name:'?'}) ${won(c.cost)} (${c.n}명, 1인 ${won(c.share)})`)});
   L.push('','💰 낼 돈 (천원 단위 올림)');
-  r.rows.forEach(x=>L.push(`${x.p.name} ${x.net<0?won(-x.net)+' 환급':won(x.net)}`));
-  L.push('',`실제 비용 ${won(r.cost)} / 걷는 돈 ${won(r.collect)}`,`남는 ${won(r.fund)}은 행산 기금으로 입금합니다.`);
+  r.rows.forEach(x=>L.push(x.refund?`${x.p.name} ${won(x.collect)} − 카풀 환급 ${won(x.refund)} = ${x.net<0?won(-x.net)+' 돌려받음':won(x.net)}`:`${x.p.name} ${won(x.net)}`));
+  L.push('',`총 걷을 돈 ${won(r.collect)} / 실제 총비용 ${won(r.cost)}`);
+  if(r.carpool)L.push(`카풀 환급 ${won(r.carpool)} → 실제 입금 합계 ${won(r.net)}`);
+  L.push(`남는 ${won(r.fund)}은 행산 기금으로 입금합니다.`);
   if(S.account)L.push('',`입금 계좌: ${S.account}`);
   return L.join('\n');
 }
@@ -270,7 +292,7 @@ function tsv(r){
   const h=['참석자',...r.items.map(i=>i.name),'카풀 부담','1/n 금액','걷을 금액','카풀 환급','최종 정산'];
   const rows=r.rows.map(x=>{const car=r.cars.find(c=>c.id===x.p.car&&c.driver!==x.p.id);
     return [x.p.name,...r.items.map(i=>x.p.on[i.id]?'O':'X'),car?Math.round(car.share):0,Math.round(x.exact),x.collect,x.refund,x.net]});
-  return [h,...rows,[],['실제 총비용',r.cost],['총 걷을 돈',r.collect],['행산 기금',r.fund]].map(a=>a.join('\t')).join('\n');
+  return [h,...rows,[],['실제 총비용(카풀 포함)',r.cost],['총 걷을 돈',r.collect],['운전자 카풀 환급',r.carpool],['환급 후 실제 입금',r.net],['행산 기금',r.fund]].map(a=>a.join('\t')).join('\n');
 }
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),1800)}
 async function copy(text,msg){
