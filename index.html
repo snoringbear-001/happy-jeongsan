@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="theme-color" content="#ffd84a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>행사 비용 정산</title>
+<meta name="claude:search" content="휴대폰에서 쓰는 모임·행사 비용 정산 도구입니다. 항목별 비용과 참석자별 부담 여부를 탭으로 체크하면 1/n 금액을 천원 단위로 올려 계산하고, 카풀 운전자 환급과 남는 기금까지 보여줍니다. 결과를 단체 채팅방에 붙여넣을 안내 문구로 복사할 수 있습니다. 더치페이, N빵 계산기와 비슷합니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--mute:light-dark(#5b6570,#9aa4ae);--line:light-dark(#e3e7eb,#2a3138);--card:light-dark(#f4f6f8,#182027);--y:#ffd84a;--yi:#101418;--off:light-dark(#e9ecef,#232b33);--red:light-dark(#c4262e,#ff7a7f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Pretendard,"Pretendard Variable",-apple-system,"Noto Sans KR",sans-serif;overflow-x:clip;padding-bottom:150px}
+button,input,select{font:inherit;color:inherit}
+input,select{font-size:16px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;height:46px;width:100%}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--y);outline-offset:1px}
+button{cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:0 14px;background:var(--off);font-weight:600}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px}
+h2{font-size:20px;margin:26px 0 10px;line-height:1.2}
+.note{font-size:13px;color:var(--mute);margin:4px 0 0}
+.warn{background:light-dark(#fff1f1,#3a1b1d);color:var(--red);border-radius:10px;padding:10px 12px;font-size:14px;margin:10px 0;font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:18px 0 6px}
+header input{border:0;padding:0;height:auto;font-size:28px;font-weight:800;letter-spacing:-.02em;background:none;border-radius:0}
+.hero{background:var(--y);color:var(--yi);border-radius:18px;padding:18px;margin-top:12px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 14px}
+.hero div{font-size:13px;font-weight:600}
+.hero b{display:block;font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1.2}
+.hero .big{grid-column:1/-1}
+.hero .big b{font-size:34px}
+.sample{font-size:12px;color:var(--mute);margin:8px 0 0}
+</style>
+<div class="wrap">
+<header>
+  <input id="title" aria-label="행사 이름" value="행사 비용 정산">
+  <div class="hero" id="hero">
+    <div class="big">행산 기금 입금액<b id="hFund">-</b></div>
+    <div>실제 총비용<b id="hCost">-</b></div>
+    <div>총 걷을 돈<b id="hCollect">-</b></div>
+  </div>
+  <p class="sample" id="sampleNote">예시 데이터가 들어 있습니다. '새 정산 시작'으로 비울 수 있어요.</p>
+</header>
+</div>
+
+<style>
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .wrap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-block:8px}
+nav button{background:none;color:var(--mute);font-size:16px;white-space:nowrap;padding:0 6px}
+nav button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+section[hidden]{display:none}
+</style>
+<nav><div class="wrap" role="tablist">
+  <button role="tab" data-t="cost" aria-selected="true">① 비용</button>
+  <button role="tab" data-t="people" aria-selected="false">② 참석자<span class="cnt" id="tcount"></span></button>
+  <button role="tab" data-t="result" aria-selected="false">③ 결과</button>
+</div></nav>
+
+<style>
+.row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 44px;gap:8px;margin-bottom:8px;align-items:center}
+.row .x{padding:0;background:none;color:var(--mute);font-size:22px}
+.add{width:100%;background:none;border:2px dashed var(--line);color:var(--mute);margin-top:4px}
+.per{font-size:13px;color:var(--mute);margin:-4px 0 10px 2px}
+</style>
+<div class="wrap">
+<section id="cost">
+  <h2>항목별 총비용</h2>
+  <div id="items"></div>
+  <button class="add" id="addItem">+ 항목 추가</button>
+  <h2>카풀 차량</h2>
+  <p class="note">운전자와 카풀 비용(기름값·톨비 등)을 넣으세요. 탑승자는 ② 참석자에서 고릅니다.</p>
+  <div id="cars" style="margin-top:10px"></div>
+  <button class="add" id="addCar">+ 차량 추가</button>
+  <h2>입금 계좌</h2>
+  <input id="account" placeholder="예: 카카오뱅크 3333-00-0000000 홍길동">
+  <div style="margin-top:34px"><button id="reset" style="width:100%">새 정산 시작</button></div>
+</section>
+</div>
+
+<style>
+.pc{display:flex;align-items:baseline;justify-content:space-between;margin:22px 0 2px}
+.pc span{font-size:20px;font-weight:700}
+.pc b{font-size:30px;font-weight:800;background:var(--y);color:var(--yi);border-radius:10px;padding:0 12px;line-height:1.3}
+.ic{font-size:13px;color:var(--mute);margin:4px 0 12px}
+.bulk{margin:-4px 0 14px;background:var(--card);border-radius:12px;padding:4px 12px}
+.bulk summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+.bulk textarea{width:100%;font:16px/1.5 inherit;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);color:inherit;resize:vertical}
+.bulk .btns{margin:8px 0 0}
+.bulk .note{margin-bottom:10px}
+nav .cnt{font-size:13px;opacity:.75;margin-left:3px}
+.newp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-bottom:14px}
+.newp button{background:var(--ink);color:var(--bg)}
+.p{background:var(--card);border-radius:14px;padding:12px;margin-bottom:10px}
+.ph{display:grid;grid-template-columns:minmax(0,1fr) auto 40px;gap:8px;align-items:center}
+.ph input{background:none;border:0;padding:0;height:36px;font-weight:700;font-size:18px}
+.ph .amt{font-weight:800;font-size:16px;white-space:nowrap}
+.ph .x{padding:0;min-height:40px;background:none;color:var(--mute);font-size:20px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{min-height:40px;border-radius:999px;padding:0 14px;font-size:15px;background:var(--off);color:var(--mute);text-decoration:line-through}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);text-decoration:none}
+.carsel{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center;margin-top:8px;font-size:14px;color:var(--mute)}
+.carsel select{height:42px}
+.drv{margin-top:8px;font-size:14px;font-weight:600}
+</style>
+<div class="wrap">
+<section id="people" hidden>
+  <div class="pc"><span>참석자</span><b id="pcount">0명</b></div>
+  <p class="ic" id="icount"></p>
+  <form class="newp" id="newp"><input id="newName" placeholder="이름 입력 후 추가" enterkeyhint="done"><button>추가</button></form>
+  <details class="bulk" id="bulk"><summary>여러 명 한번에 입력</summary>
+    <textarea id="bulkText" rows="4" placeholder="쉼표로 구분해서 붙여넣기&#10;예: 홍길동, 김철수, 이영희, 박민수"></textarea>
+    <div class="btns"><button type="button" id="bulkAdd">한번에 추가</button><button type="button" id="bulkClear">지우기</button></div>
+    <p class="note">쉼표(,)나 줄바꿈으로 구분합니다. 이미 있는 이름은 건너뜁니다.</p>
+  </details>
+  <p class="note" style="margin:-6px 0 12px">항목 버튼을 탭해서 켜고 끕니다. 검은색은 부담, 회색은 빠짐.</p>
+  <div id="plist"></div>
+</section>
+</div>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:15px}
+td,th{padding:10px 4px;border-bottom:1px solid var(--line);text-align:right}
+td:first-child,th:first-child{text-align:left}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.n{font-weight:800}
+td.r{color:var(--red);font-weight:800}
+.sub{display:block;font-size:12px;color:var(--mute);font-weight:400}
+.btns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:16px}
+.btns button:first-child{background:var(--y);color:var(--yi)}
+pre{white-space:pre-wrap;background:var(--card);border-radius:12px;padding:12px;font:14px/1.6 inherit;margin-top:12px}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+</style>
+<div class="wrap">
+<section id="result" hidden>
+  <h2>참석자별 낼 돈</h2>
+  <div id="rwarn"></div>
+  <table><thead><tr><th>이름</th><th>1/n 금액</th><th>낼 돈</th></tr></thead><tbody id="rbody"></tbody></table>
+  <div class="btns"><button id="copyKakao">카톡 안내문 복사</button><button id="copyTsv">시트용 표 복사</button></div>
+  <p class="note">카톡 안내문은 단톡방에, 시트용 표는 구글 시트·엑셀에 붙여넣기 하세요.</p>
+  <pre id="preview"></pre>
+</section>
+</div>
+
+<style>
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--ink);color:var(--bg);z-index:6}
+.bar .wrap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-block:12px}
+.bar div{font-size:12px;opacity:.8}
+.bar b{display:block;font-size:17px;opacity:1}
+.bar .f b{color:var(--y)}
+.dlg{position:fixed;inset:0;background:#0008;display:grid;place-items:center;z-index:9;padding:16px}
+.dlg[hidden]{display:none}
+.dlg>div{background:var(--bg);border-radius:16px;padding:20px;max-width:360px;width:100%}
+.dlg .btns button:first-child{background:var(--red);color:#fff}
+</style>
+<div class="bar"><div class="wrap">
+  <div>실제 비용<b id="bCost">-</b></div>
+  <div>걷을 돈<b id="bCollect">-</b></div>
+  <div class="f">기금<b id="bFund">-</b></div>
+</div></div>
+<div class="toast" id="toast"></div>
+<div class="dlg" id="dlg" hidden><div>
+  <b style="font-size:18px">새 정산을 시작할까요?</b>
+  <p class="note" style="font-size:15px">지금 입력한 항목·참석자·카풀이 모두 지워집니다. 계좌번호는 남겨둡니다.</p>
+  <div class="btns"><button id="dlgYes">모두 지우기</button><button id="dlgNo">취소</button></div>
+</div></div>
+
+<script>
+{
+const KEY='jeongsan-v1';
+const uid=()=>Math.random().toString(36).slice(2,9);
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const won=n=>Math.round(n).toLocaleString('ko-KR')+'원';
+const num=s=>Number(String(s).replace(/[^\d]/g,''))||0;
+
+function sample(){
+  const it=[['버스대절비',50000],['뒤풀이',185000],['숙박',100000],['음료수',5000],['조식',42000]].map(([name,cost])=>({id:uid(),name,cost}));
+  const m=[['홍길동','OOOOO'],['김철수','OO--O'],['이영희','-OO-O'],['박민수','O---O'],['최지은','OO-OO'],['정대현','---OO']];
+  const people=m.map(([name,s])=>({id:uid(),name,on:Object.fromEntries(it.map((x,i)=>[x.id,s[i]==='O'])),car:''}));
+  const car={id:uid(),driver:people[5].id,cost:40000};
+  people[2].car=car.id;
+  return {title:'행사 비용 정산',account:'',items:it,cars:[car],people,sample:true};
+}
+let S;
+try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||!Array.isArray(S.items))S=sample();
+S.items.forEach(i=>{if(i.name==='교통비')i.name='버스대절비'});
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+
+function calc(){
+  const ps=S.people.filter(p=>p.name.trim());
+  const items=S.items.map(i=>{const n=ps.filter(p=>p.on[i.id]).length;return {...i,n,share:n?i.cost/n:0}});
+  const cars=S.cars.map(c=>{const n=ps.filter(p=>p.car===c.id&&p.id!==c.driver).length;return {...c,n,share:n?c.cost/n:0}});
+  const rows=ps.map(p=>{
+    let exact=0;const parts=[];
+    items.forEach(i=>{if(p.on[i.id]&&i.share){exact+=i.share;parts.push(i.name)}});
+    const car=cars.find(c=>c.id===p.car&&c.driver!==p.id);
+    if(car&&car.share){exact+=car.share;parts.push('카풀')}
+    const collect=Math.ceil(exact/1000-1e-9)*1000;
+    const refund=cars.filter(c=>c.driver===p.id).reduce((a,c)=>a+c.cost,0);
+    return {p,exact,collect,refund,net:collect-refund,parts};
+  });
+  const cost=items.reduce((a,i)=>a+i.cost,0)+cars.reduce((a,c)=>a+c.cost,0);
+  const collect=rows.reduce((a,r)=>a+r.collect,0);
+  const warns=[];
+  items.forEach(i=>{if(i.cost>0&&!i.n)warns.push(`'${i.name||'이름 없는 항목'}' 비용을 낼 사람이 없습니다`)});
+  cars.forEach(c=>{const d=S.people.find(p=>p.id===c.driver);
+    if(!d)warns.push('운전자가 정해지지 않은 차량이 있습니다');
+    else if(c.cost>0&&!c.n)warns.push(`${d.name} 차에 탄 사람이 없습니다`)});
+  return {items,cars,rows,cost,collect,fund:collect-cost,warns};
+}
+
+function derived(){
+  const r=calc();
+  for(const [a,b,v] of [['hCost','bCost',r.cost],['hCollect','bCollect',r.collect],['hFund','bFund',r.fund]]){$(a).textContent=won(v);$(b).textContent=won(v)}
+  $('sampleNote').hidden=!S.sample;
+  $('pcount').textContent=r.rows.length+'명';$('tcount').textContent=r.rows.length?r.rows.length+'명':'';
+  $('icount').textContent=[...r.items.map(i=>`${i.name||'항목'} ${i.n}`),...(r.cars.length?['카풀 '+r.cars.reduce((a,c)=>a+c.n,0)]:[])].join(' · ');
+  document.querySelectorAll('[data-per]').forEach(el=>{const i=r.items.find(x=>x.id===el.dataset.per)||r.cars.find(x=>x.id===el.dataset.per);
+    el.textContent=i?(i.n?`${i.n}명 부담 · 1인당 ${won(i.share)}`:(i.cost?'낼 사람 없음':'')):''});
+  document.querySelectorAll('[data-amt]').forEach(el=>{const row=r.rows.find(x=>x.p.id===el.dataset.amt);
+    el.textContent=row?(row.net<0?'환급 '+won(-row.net):won(row.net)):'';el.style.color=row&&row.net<0?'var(--red)':''});
+  if(!$('result').hidden)renderResult(r);
+  return r;
+}
+const touch=()=>{S.sample=false;save();derived()};
+
+function renderCost(){
+  $('items').innerHTML=S.items.map(i=>`<div class="row"><input data-iname="${i.id}" value="${esc(i.name)}" placeholder="항목명"><input data-icost="${i.id}" inputmode="numeric" value="${i.cost?i.cost.toLocaleString('ko-KR'):''}" placeholder="금액"><button class="x" data-idel="${i.id}" aria-label="항목 삭제">×</button></div><div class="per" data-per="${i.id}"></div>`).join('');
+  const named=S.people.filter(p=>p.name.trim());
+  $('cars').innerHTML=S.cars.length?S.cars.map(c=>`<div class="row"><select data-cdrv="${c.id}"><option value="">운전자 선택</option>${named.map(p=>`<option value="${p.id}"${p.id===c.driver?' selected':''}>${esc(p.name)}</option>`).join('')}</select><input data-ccost="${c.id}" inputmode="numeric" value="${c.cost?c.cost.toLocaleString('ko-KR'):''}" placeholder="카풀 비용"><button class="x" data-cdel="${c.id}" aria-label="차량 삭제">×</button></div><div class="per" data-per="${c.id}"></div>`).join(''):'<p class="note">카풀이 없으면 비워두세요.</p>';
+  $('account').value=S.account||'';
+  derived();
+}
+function renderPeople(){
+  $('plist').innerHTML=S.people.map(p=>{
+    const own=S.cars.filter(c=>c.driver===p.id);
+    const opts=S.cars.filter(c=>c.driver&&c.driver!==p.id).map(c=>{const d=S.people.find(x=>x.id===c.driver);return `<option value="${c.id}"${p.car===c.id?' selected':''}>${esc(d?d.name:'?')} 차</option>`}).join('');
+    return `<div class="p"><div class="ph"><input data-pname="${p.id}" value="${esc(p.name)}" aria-label="이름"><span class="amt" data-amt="${p.id}"></span><button class="x" data-pdel="${p.id}" aria-label="${esc(p.name)} 삭제">×</button></div>
+    <div class="chips">${S.items.map(i=>`<button class="chip" data-tog="${p.id}|${i.id}" aria-pressed="${!!p.on[i.id]}">${esc(i.name||'항목')}</button>`).join('')}</div>
+    ${own.length?`<div class="drv">🚗 운전자 · 카풀 비용 ${won(own.reduce((a,c)=>a+c.cost,0))} 환급</div>`:(opts?`<label class="carsel">카풀 탑승<select data-pcar="${p.id}"><option value="">안 탐</option>${opts}</select></label>`:'')}
+    </div>`}).join('')||'<p class="note">참석자를 추가하세요.</p>';
+  derived();
+}
+function renderResult(r){
+  r=r||calc();
+  $('rwarn').innerHTML=r.warns.map(w=>`<div class="warn">${esc(w)}</div>`).join('');
+  $('rbody').innerHTML=r.rows.map(x=>`<tr><td>${esc(x.p.name)}<span class="sub">${esc(x.parts.join('·')||'부담 없음')}</span></td><td>${won(x.exact)}${x.refund?`<span class="sub">환급 ${won(x.refund)}</span>`:''}</td><td class="${x.net<0?'r':'n'}">${x.net<0?'환급 '+won(-x.net):won(x.net)}</td></tr>`).join('')+
+    `<tr><td><b>합계</b></td><td>${won(r.rows.reduce((a,x)=>a+x.exact,0))}</td><td class="n">${won(r.rows.reduce((a,x)=>a+x.net,0))}</td></tr>`;
+  $('preview').textContent=kakao(r);
+}
+function kakao(r){
+  const L=[`[${S.title}] 정산 안내`,''];
+  r.items.filter(i=>i.cost).forEach(i=>L.push(`· ${i.name} ${won(i.cost)} (${i.n}명, 1인 ${won(i.share)})`));
+  r.cars.filter(c=>c.cost).forEach(c=>{const d=S.people.find(p=>p.id===c.driver);L.push(`· 카풀(${d?d.name:'?'} 차) ${won(c.cost)} (${c.n}명, 1인 ${won(c.share)})`)});
+  L.push('','💰 낼 돈 (천원 단위 올림)');
+  r.rows.forEach(x=>L.push(`${x.p.name} ${x.net<0?won(-x.net)+' 환급':won(x.net)}`));
+  L.push('',`실제 비용 ${won(r.cost)} / 걷는 돈 ${won(r.collect)}`,`남는 ${won(r.fund)}은 행산 기금으로 입금합니다.`);
+  if(S.account)L.push('',`입금 계좌: ${S.account}`);
+  return L.join('\n');
+}
+function tsv(r){
+  const h=['참석자',...r.items.map(i=>i.name),'카풀 부담','1/n 금액','걷을 금액','카풀 환급','최종 정산'];
+  const rows=r.rows.map(x=>{const car=r.cars.find(c=>c.id===x.p.car&&c.driver!==x.p.id);
+    return [x.p.name,...r.items.map(i=>x.p.on[i.id]?'O':'X'),car?Math.round(car.share):0,Math.round(x.exact),x.collect,x.refund,x.net]});
+  return [h,...rows,[],['실제 총비용',r.cost],['총 걷을 돈',r.collect],['행산 기금',r.fund]].map(a=>a.join('\t')).join('\n');
+}
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),1800)}
+async function copy(text,msg){
+  try{await navigator.clipboard.writeText(text);toast(msg)}
+  catch(e){const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();
+    let ok=false;try{ok=document.execCommand('copy')}catch(_){} t.remove();toast(ok?msg:'복사가 막혔어요. 아래 글을 길게 눌러 복사하세요')}
+}
+
+const tabs=document.querySelectorAll('[role=tab]');
+function show(t){tabs.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
+  for(const s of ['cost','people','result'])$(s).hidden=s!==t;
+  ({cost:renderCost,people:renderPeople,result:()=>renderResult()})[t]();window.scrollTo({top:0})}
+tabs.forEach(b=>b.addEventListener('click',()=>show(b.dataset.t)));
+
+$('title').value=S.title;
+$('title').addEventListener('input',e=>{S.title=e.target.value;touch()});
+$('account').addEventListener('input',e=>{S.account=e.target.value;save()});
+
+document.addEventListener('input',e=>{const d=e.target.dataset;let el;
+  if(d.iname){S.items.find(i=>i.id===d.iname).name=e.target.value;touch()}
+  else if(d.icost||d.ccost){const v=num(e.target.value);(d.icost?S.items.find(i=>i.id===d.icost):S.cars.find(c=>c.id===d.ccost)).cost=v;e.target.value=v?v.toLocaleString('ko-KR'):'';touch()}
+  else if(d.pname){S.people.find(p=>p.id===d.pname).name=e.target.value;touch()}
+});
+const isBus=i=>/교통|버스|대절|기차|KTX|SRT/i.test(i.name);
+document.addEventListener('change',e=>{const d=e.target.dataset;
+  if(d.cdrv){const c=S.cars.find(x=>x.id===d.cdrv);c.driver=e.target.value;
+    const p=S.people.find(x=>x.id===c.driver);if(p){p.car='';S.items.filter(isBus).forEach(i=>p.on[i.id]=false)}
+    S.people.forEach(x=>{if(x.car===c.id&&x.id===c.driver)x.car=''});touch()}
+  else if(d.pcar!==undefined&&d.pcar){const p=S.people.find(x=>x.id===d.pcar);p.car=e.target.value;
+    if(p.car)S.items.filter(isBus).forEach(i=>p.on[i.id]=false);touch();renderPeople()}
+});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.tog){const [pid,iid]=d.tog.split('|');const p=S.people.find(x=>x.id===pid);p.on[iid]=!p.on[iid];b.setAttribute('aria-pressed',p.on[iid]);touch()}
+  else if(d.idel){S.items=S.items.filter(i=>i.id!==d.idel);touch();renderCost()}
+  else if(d.cdel){S.cars=S.cars.filter(c=>c.id!==d.cdel);S.people.forEach(p=>{if(p.car===d.cdel)p.car=''});touch();renderCost()}
+  else if(d.pdel){S.people=S.people.filter(p=>p.id!==d.pdel);S.cars.forEach(c=>{if(c.driver===d.pdel)c.driver=''});touch();renderPeople()}
+});
+$('addItem').onclick=()=>{const i={id:uid(),name:'',cost:0};S.items.push(i);S.people.forEach(p=>p.on[i.id]=true);touch();renderCost();document.querySelector(`[data-iname="${i.id}"]`).focus()};
+$('addCar').onclick=()=>{S.cars.push({id:uid(),driver:'',cost:0});touch();renderCost()};
+$('newp').addEventListener('submit',e=>{e.preventDefault();const n=$('newName').value.trim();if(!n)return;
+  S.people.push({id:uid(),name:n,on:Object.fromEntries(S.items.map(i=>[i.id,true])),car:''});$('newName').value='';touch();renderPeople();$('newName').focus()});
+$('bulkAdd').onclick=()=>{
+  const have=new Set(S.people.map(p=>p.name.trim()));let added=0,skip=0;
+  $('bulkText').value.split(/[,，\n\r]+/).map(s=>s.trim()).filter(Boolean).forEach(n=>{
+    if(have.has(n)){skip++;return}have.add(n);added++;
+    S.people.push({id:uid(),name:n,on:Object.fromEntries(S.items.map(i=>[i.id,true])),car:''})});
+  if(!added&&!skip){toast('붙여넣은 이름이 없어요');return}
+  $('bulkText').value='';$('bulk').open=false;touch();renderPeople();
+  toast(`${added}명 추가`+(skip?`, 중복 ${skip}명 건너뜀`:''))};
+$('bulkClear').onclick=()=>{$('bulkText').value=''};
+$('copyKakao').onclick=()=>copy(kakao(calc()),'카톡 안내문을 복사했어요');
+$('copyTsv').onclick=()=>copy(tsv(calc()),'시트용 표를 복사했어요');
+$('reset').onclick=()=>{$('dlg').hidden=false};
+$('dlgNo').onclick=()=>{$('dlg').hidden=true};
+$('dlgYes').onclick=()=>{S={title:'행사 비용 정산',account:S.account,items:['버스대절비','뒤풀이'].map(name=>({id:uid(),name,cost:0})),cars:[],people:[],sample:false};
+  $('title').value=S.title;save();$('dlg').hidden=true;show('cost')};
+
+renderCost();
+}
+</script>
+<script>try{if("serviceWorker"in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{})}catch(e){}</script>
+</body>
+</html>
