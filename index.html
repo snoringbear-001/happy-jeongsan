@@ -91,6 +91,14 @@ section[hidden]{display:none}
 .pc span{font-size:20px;font-weight:700}
 .pc b{font-size:30px;font-weight:800;background:var(--y);color:var(--yi);border-radius:10px;padding:0 12px;line-height:1.3}
 .ic{font-size:13px;color:var(--mute);margin:4px 0 12px}
+.ic:empty{display:none}
+.allbox{background:var(--card);border-radius:12px;padding:6px 12px;margin:10px 0 12px}
+.ah{font-size:13px;color:var(--mute);font-weight:600;padding:4px 0}
+.arow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.arow span{font-weight:700;overflow-wrap:anywhere}
+.arow small{display:block;font-size:12px;color:var(--mute);font-weight:500}
+.arow button{min-height:40px;padding:0 10px;font-size:14px}
+.arow button.on{background:var(--ink);color:var(--bg)}
 .bulk{margin:-4px 0 14px;background:var(--card);border-radius:12px;padding:4px 12px}
 .bulk summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
 .bulk textarea{width:100%;font:16px/1.5 inherit;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);color:inherit;resize:vertical}
@@ -121,6 +129,7 @@ nav .cnt{font-size:13px;opacity:.75;margin-left:3px}
 <div class="wrap">
 <section id="people" hidden>
   <div class="pc"><span>참석자</span><b id="pcount">0명</b></div>
+  <div class="allbox"><div class="ah">항목별 일괄 선택</div><div id="allrows"></div></div>
   <p class="ic" id="icount"></p>
   <form class="newp" id="newp"><input id="newName" placeholder="이름 입력 후 추가" enterkeyhint="done"><button>추가</button></form>
   <details class="bulk" id="bulk"><summary>여러 명 한번에 입력</summary>
@@ -128,7 +137,7 @@ nav .cnt{font-size:13px;opacity:.75;margin-left:3px}
     <div class="btns"><button type="button" id="bulkAdd">한번에 추가</button><button type="button" id="bulkClear">지우기</button></div>
     <p class="note">쉼표(,)나 줄바꿈으로 구분합니다. 이미 있는 이름은 건너뜁니다.</p>
   </details>
-  <p class="note" style="margin:-6px 0 12px">항목 버튼을 탭해서 켜고 끕니다. 검은색은 부담, 회색은 빠짐.</p>
+  <p class="note" style="margin:-6px 0 12px">위에서 항목별로 전원 부담/빼기를 한 뒤, 예외인 사람만 아래 카드에서 탭해 바꾸세요. 검은색은 부담, 회색은 빠짐.</p>
   <div id="plist"></div>
 </section>
 </div>
@@ -254,7 +263,8 @@ function derived(){
   $('hRef').textContent=won(r.carpool);$('hNet').textContent=won(r.net);$('hRefWrap').hidden=$('hNetWrap').hidden=!r.carpool;
   $('sampleNote').hidden=!S.sample;
   $('pcount').textContent=r.rows.length+'명';$('tcount').textContent=r.rows.length?r.rows.length+'명':'';
-  $('icount').textContent=[...r.items.map(i=>`${i.name||'항목'} ${i.n}`),...(r.cars.length?[`카풀 갈 때 ${r.cars.reduce((a,c)=>a+c.leg.go.n,0)} · 올 때 ${r.cars.reduce((a,c)=>a+c.leg.back.n,0)}`]:[])].join(' · ');
+  $('icount').textContent=r.cars.length?`카풀 탑승 · 갈 때 ${r.cars.reduce((a,c)=>a+c.leg.go.n,0)}명 · 올 때 ${r.cars.reduce((a,c)=>a+c.leg.back.n,0)}명`:'';
+  document.querySelectorAll('[data-acnt]').forEach(el=>{const i=r.items.find(x=>x.id===el.dataset.acnt);el.textContent=i?`${i.n} / ${r.rows.length}명 부담`:''});
   document.querySelectorAll('[data-per]').forEach(el=>{const id=el.dataset.per,i=r.items.find(x=>x.id===id),c=r.cars.find(x=>x.id===id);
     if(i)el.textContent=i.n?`${i.n}명 부담 · 1인당 ${won(i.share)}`:(i.cost?'낼 사람 없음':'');
     else if(c)el.textContent=LEGS.map(([k,lab])=>{const l=c.leg[k];return l.n?`${lab} ${l.n}명·1인 ${won(l.share)}`:(l.amt?`${lab} 탑승자 없음`:'')}).filter(Boolean).join(' / ');
@@ -275,6 +285,7 @@ function renderCost(){
   derived();
 }
 function renderPeople(){
+  $('allrows').innerHTML=S.items.map(i=>`<div class="arow"><span>${esc(i.name||'항목')}<small data-acnt="${i.id}"></small></span><button class="on" data-all="${i.id}|1">전원 부담</button><button data-all="${i.id}|0">전원 빼기</button></div>`).join('')||'<p class="note">항목이 없습니다.</p>';
   $('plist').innerHTML=S.people.map(p=>{
     const own=S.cars.filter(c=>c.driver===p.id);
     const avail=S.cars.filter(c=>c.driver&&c.driver!==p.id);
@@ -346,7 +357,10 @@ document.addEventListener('change',e=>{const d=e.target.dataset;
     if(p.go&&p.back)S.items.filter(isBus).forEach(i=>p.on[i.id]=false);touch();renderPeople()}
 });
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-  if(d.tog){const [pid,iid]=d.tog.split('|');const p=S.people.find(x=>x.id===pid);p.on[iid]=!p.on[iid];b.setAttribute('aria-pressed',p.on[iid]);touch()}
+  if(d.all){const [iid,v]=d.all.split('|'),on=v==='1',it=S.items.find(i=>i.id===iid);let skip=0;
+    S.people.forEach(p=>{if(on&&isBus(it)&&(S.cars.some(c=>c.driver===p.id)||(p.go&&p.back))){p.on[iid]=false;skip++}else p.on[iid]=on});
+    touch();renderPeople();toast(`${it.name||'항목'}: 전원 ${on?'부담':'빼기'}`+(skip?` (운전자·왕복 카풀 ${skip}명 제외)`:''))}
+  else if(d.tog){const [pid,iid]=d.tog.split('|');const p=S.people.find(x=>x.id===pid);p.on[iid]=!p.on[iid];b.setAttribute('aria-pressed',p.on[iid]);touch()}
   else if(d.idel){S.items=S.items.filter(i=>i.id!==d.idel);touch();renderCost()}
   else if(d.cdel){S.cars=S.cars.filter(c=>c.id!==d.cdel);S.people.forEach(p=>{for(const [k] of LEGS)if(p[k]===d.cdel)p[k]=''});touch();renderCost()}
   else if(d.pdel){S.people=S.people.filter(p=>p.id!==d.pdel);S.cars.forEach(c=>{if(c.driver===d.pdel)c.driver=''});touch();renderPeople()}
