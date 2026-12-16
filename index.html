@@ -90,7 +90,7 @@ section[hidden]{display:none}
   <div class="set"><label>1인 선입금액<input id="depAmt" inputmode="numeric" placeholder="없으면 비움"></label><label>늦은 취소 페널티<input id="penAmt" inputmode="numeric" placeholder="기본 금액"></label></div>
   <p class="note">선입금을 낸 사람은 ② 참석자에서 '선입금'을 켭니다. 참석을 취소한 사람은 상태를 '취소'(전액 환불)나 '늦은 취소'(페널티)로 바꾸면 1/n에서 빠집니다.</p>
   <div class="pmh">늦은 취소 페널티로 받은 돈</div>
-  <div class="seg" id="pm"><button data-pm="fund">행산 기금으로 적립</button><button data-pm="reduce">참석자 부담 줄이기</button></div>
+  <div class="seg" id="pm"><button data-pm="reduce">참석자 부담 줄이기</button><button data-pm="fund">행산 기금으로 적립</button></div>
   <div style="margin-top:34px"><button id="reset" style="width:100%">새 정산 시작</button></div>
 </section>
 </div>
@@ -233,7 +233,7 @@ function sample(){
   const people=m.map(([name,s])=>({id:uid(),name,on:Object.fromEntries(it.map((x,i)=>[x.id,s[i]==='O'])),go:'',back:''}));
   const car={id:uid(),driver:people[5].id,go:20000,back:20000};
   people[2].go=people[2].back=car.id;
-  return {title:'행사 비용 정산',dep:0,pen:0,penMode:'fund',items:it,cars:[car],people,sample:true};
+  return {title:'행사 비용 정산',dep:0,pen:0,penMode:'reduce',pmv:2,items:it,cars:[car],people,sample:true};
 }
 let S;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
@@ -243,7 +243,7 @@ S.cars.forEach(c=>{if(c.go===undefined){const t=c.cost||0;c.go=Math.round(t/2);c
 S.people.forEach(p=>{if(p.go===undefined){p.go=p.back=p.car||'';delete p.car}});
 const LEGS=[['go','갈 때'],['back','올 때']];
 const dname=id=>{const d=S.people.find(x=>x.id===id);return d?d.name:'?'};
-S.dep=S.dep||0;S.pen=S.pen||0;S.penMode=S.penMode||'fund';delete S.account;
+S.dep=S.dep||0;S.pen=S.pen||0;if(S.pmv!==2){S.penMode='reduce';S.pmv=2}delete S.account;
 S.people.forEach(p=>{p.st=p.st||'in';p.paid=!!p.paid});
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 
@@ -435,7 +435,7 @@ $('copyKakao').onclick=()=>copy(kakao(calc()),'카톡 안내문을 복사했어�
 $('copyTsv').onclick=()=>copy(tsv(calc()),'시트용 표를 복사했어요');
 $('reset').onclick=()=>{$('dlg').hidden=false};
 $('dlgNo').onclick=()=>{$('dlg').hidden=true};
-$('dlgYes').onclick=()=>{S={title:'행사 비용 정산',dep:S.dep,pen:S.pen,penMode:S.penMode,items:['버스대절비','뒤풀이'].map(name=>({id:uid(),name,cost:0})),cars:[],people:[],sample:false};
+$('dlgYes').onclick=()=>{S={title:'행사 비용 정산',dep:S.dep,pen:S.pen,penMode:S.penMode,pmv:2,items:['버스대절비','뒤풀이'].map(name=>({id:uid(),name,cost:0})),cars:[],people:[],sample:false};
   $('title').value=S.title;save();$('dlg').hidden=true;show('cost')};
 
 renderCost();
