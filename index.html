@@ -74,6 +74,10 @@ section[hidden]{display:none}
 .set{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;font-size:13px;color:var(--mute)}
 .set label{display:grid;gap:2px}
 .pmh{font-size:13px;color:var(--mute);margin:14px 0 4px}
+.lrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.step{display:grid;grid-template-columns:46px 70px 46px;gap:4px}
+.step button{padding:0;font-size:22px}
+.step input{text-align:center;font-weight:700}
 .seg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
 .seg button{font-size:15px}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
@@ -90,6 +94,9 @@ section[hidden]{display:none}
   <h2>선입금 · 취소 규정</h2>
   <div class="set"><label>1인 선입금액<input id="depAmt" inputmode="numeric" placeholder="없으면 비움"></label><label>늦은 취소 페널티<input id="penAmt" inputmode="numeric" placeholder="기본 금액"></label></div>
   <p class="note">선입금을 낸 사람은 ② 참석자에서 '선입금'을 켭니다. 참석을 취소한 사람은 상태를 '취소'(전액 환불)나 '늦은 취소'(페널티)로 바꾸면 1/n에서 빠집니다.</p>
+  <div class="pmh">늦은 취소 인원 (이름 없이 숫자로)</div>
+  <div class="lrow"><div class="step"><button data-ln="-1" aria-label="한 명 빼기">−</button><input id="lateN" inputmode="numeric" aria-label="늦은 취소 인원"><button data-ln="1" aria-label="한 명 더하기">+</button></div><button class="chip dep" id="latePaid" aria-pressed="true">선입금 냄</button></div>
+  <p class="note" id="lateNote"></p>
   <div class="pmh">늦은 취소 페널티로 받은 돈</div>
   <div class="seg" id="pm"><button data-pm="reduce">참석자 부담 줄이기</button><button data-pm="fund">행산 기금으로 적립</button></div>
   <h2>찬조금</h2>
@@ -240,7 +247,7 @@ function sample(){
   const people=m.map(([name,s])=>({id:uid(),name,on:Object.fromEntries(it.map((x,i)=>[x.id,s[i]==='O'])),go:'',back:''}));
   const car={id:uid(),driver:people[5].id,go:20000,back:20000};
   people[2].go=people[2].back=car.id;
-  return {title:'행사 비용 정산',dep:0,pen:0,penMode:'reduce',pmv:2,dons:[],items:it,cars:[car],people,sample:true};
+  return {title:'행사 비용 정산',dep:0,pen:0,penMode:'reduce',pmv:2,dons:[],lateN:0,latePaid:true,items:it,cars:[car],people,sample:true};
 }
 let S;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
@@ -251,12 +258,12 @@ S.people.forEach(p=>{if(p.go===undefined){p.go=p.back=p.car||'';delete p.car}});
 const LEGS=[['go','갈 때'],['back','올 때']];
 const dname=id=>{const d=S.people.find(x=>x.id===id);return d?d.name:'?'};
 S.dep=S.dep||0;S.pen=S.pen||0;if(S.pmv!==2){S.penMode='reduce';S.pmv=2}delete S.account;
-S.dons=Array.isArray(S.dons)?S.dons:[];
+S.dons=Array.isArray(S.dons)?S.dons:[];S.lateN=S.lateN||0;if(S.latePaid===undefined)S.latePaid=true;
 S.people.forEach(p=>{p.st=p.st||'in';p.paid=!!p.paid});
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 
 function calc(){
-  const ps=S.people.filter(p=>p.name.trim());
+  const ps=[...S.people.filter(p=>p.name.trim()),...Array.from({length:S.lateN},(_,i)=>({id:'late'+i,name:`취소자${i+1}`,st:'late',paid:S.latePaid,on:{},go:'',back:'',anon:1}))];
   const act=ps.filter(p=>p.st==='in');
   const items=S.items.map(i=>{const n=act.filter(p=>p.on[i.id]).length;return {...i,n,share:n?i.cost/n:0}});
   const cars=S.cars.map(c=>{const leg={};let charged=0;const dOk=act.some(p=>p.id===c.driver);
@@ -294,6 +301,7 @@ function calc(){
     if(!d){if(c.total)warns.push('운전자가 정해지지 않은 차량이 있습니다');return}
     if(!c.dOk){if(c.total)warns.push(`카풀(${d.name}) 운전자가 취소 상태라 이 차량 비용은 정산에서 빠졌습니다`);return}
     for(const [k,lab] of LEGS){const l=c.leg[k];if(l.amt>0&&!l.n)warns.push(`카풀(${d.name}) ${lab} 탑승자가 없어 ${won(l.amt)}은 정산에서 빠졌습니다`)}});
+  if(S.lateN&&!S.pen)warns.push(`늦은 취소 ${S.lateN}명이 있는데 페널티 금액이 비어 있습니다`);
   if(pool>0&&!sumEx)warns.push('나눠 깎아줄 참석자 부담이 없어 페널티·찬조금은 기금으로 들어갑니다');
   else if(pool>sumEx&&sumEx>0)warns.push(`페널티·찬조금이 참석자 부담보다 많아 남는 ${won(pool-sumEx)}은 기금으로 들어갑니다`);
   return {items,cars,rows,act,cost,common,carpool,charges,depTot,penTot,reduce,dons,donTot,donRed,net,pos,neg,fund:charges+donTot-cost,warns};
@@ -306,7 +314,8 @@ function derived(){
   $('sampleNote').hidden=!S.sample;
   const nc=r.rows.length-r.act.length;
   $('pcount').textContent=r.act.length+'명';$('tcount').textContent=r.act.length?r.act.length+'명':'';
-  $('pcx').textContent=nc?`참석 ${r.act.length}명 · 취소 ${nc}명`:'';
+  $('pcx').textContent=nc?`참석 ${r.act.length}명 · 취소 ${nc}명`+(S.lateN?` (숫자 입력 ${S.lateN}명 포함)`:''):'';
+  if($('lateNote'))$('lateNote').textContent=S.lateN?`결과에 취소자1~${S.lateN} (늦은 취소)로 들어갑니다. 1인 페널티 ${won(S.pen)}`+(S.dep&&S.latePaid?`, 선입금 ${won(S.dep)}에서 빼고 ${S.dep>=S.pen?won(S.dep-S.pen)+' 환불':won(S.pen-S.dep)+' 추가 입금'}`:''):'참석자 목록에 따로 넣지 않아도 됩니다.';
   $('icount').textContent=r.cars.length?`카풀 탑승 · 갈 때 ${r.cars.reduce((a,c)=>a+c.leg.go.n,0)}명 · 올 때 ${r.cars.reduce((a,c)=>a+c.leg.back.n,0)}명`:'';
   document.querySelectorAll('[data-acnt]').forEach(el=>{const i=r.items.find(x=>x.id===el.dataset.acnt);el.textContent=i?`${i.n} / ${r.act.length}명 부담`:''});
   if($('acntDep'))$('acntDep').textContent=`${r.rows.filter(x=>x.p.paid).length} / ${r.rows.length}명 납부`;
@@ -326,6 +335,7 @@ function renderCost(){
   const named=S.people.filter(p=>p.name.trim());
   $('cars').innerHTML=S.cars.length?S.cars.map(c=>`<div class="carbox"><div class="crow"><select data-cdrv="${c.id}"><option value="">운전자 선택</option>${named.map(p=>`<option value="${p.id}"${p.id===c.driver?' selected':''}>${esc(p.name)}</option>`).join('')}</select><button class="x" data-cdel="${c.id}" aria-label="차량 삭제">×</button></div>
     <div class="legs">${LEGS.map(([k,lab])=>`<label>${lab}<input data-cleg="${c.id}|${k}" inputmode="numeric" value="${c[k]?c[k].toLocaleString('ko-KR'):''}" placeholder="비용"></label>`).join('')}</div><div class="per" data-per="${c.id}"></div></div>`).join(''):'<p class="note">카풀이 없으면 비워두세요.</p>';
+  $('lateN').value=S.lateN;$('latePaid').setAttribute('aria-pressed',S.latePaid);$('latePaid').textContent=S.latePaid?'선입금 냄':'선입금 안 냄';$('latePaid').hidden=!S.dep;
   $('depAmt').value=S.dep?S.dep.toLocaleString('ko-KR'):'';$('penAmt').value=S.pen?S.pen.toLocaleString('ko-KR'):'';
   document.querySelectorAll('[data-pm]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pm===S.penMode));
   $('dons').innerHTML=S.dons.map(d=>`<div class="donbox"><div class="row"><input data-dname="${d.id}" value="${esc(d.name)}" placeholder="찬조한 분"><input data-damt="${d.id}" inputmode="numeric" value="${d.amt?d.amt.toLocaleString('ko-KR'):''}" placeholder="금액"><button class="x" data-ddel="${d.id}" aria-label="찬조금 삭제">×</button></div>
@@ -402,7 +412,9 @@ tabs.forEach(b=>b.addEventListener('click',()=>show(b.dataset.t)));
 
 $('title').value=S.title;
 $('title').addEventListener('input',e=>{S.title=e.target.value;touch()});
-for(const [id,k] of [['depAmt','dep'],['penAmt','pen']])$(id).addEventListener('input',e=>{const v=num(e.target.value);S[k]=v;e.target.value=v?v.toLocaleString('ko-KR'):'';touch()});
+for(const [id,k] of [['depAmt','dep'],['penAmt','pen']])$(id).addEventListener('input',e=>{const v=num(e.target.value);S[k]=v;e.target.value=v?v.toLocaleString('ko-KR'):'';touch();if(k==='dep')$('latePaid').hidden=!S.dep});
+$('lateN').addEventListener('input',e=>{S.lateN=Math.min(num(e.target.value),999);e.target.value=S.lateN||'';touch()});
+$('latePaid').onclick=()=>{S.latePaid=!S.latePaid;$('latePaid').setAttribute('aria-pressed',S.latePaid);$('latePaid').textContent=S.latePaid?'선입금 냄':'선입금 안 냄';touch()};
 
 document.addEventListener('input',e=>{const d=e.target.dataset;let el;
   if(d.iname){S.items.find(i=>i.id===d.iname).name=e.target.value;touch()}
@@ -422,7 +434,8 @@ document.addEventListener('change',e=>{const d=e.target.dataset;
     if(p.go&&p.back)S.items.filter(isBus).forEach(i=>p.on[i.id]=false);touch();renderPeople()}
 });
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-  if(d.dmode){const [id,k]=d.dmode.split('|');S.dons.find(x=>x.id===id).mode=k;touch();renderCost()}
+  if(d.ln){S.lateN=Math.max(0,Math.min(999,S.lateN+Number(d.ln)));$('lateN').value=S.lateN;touch()}
+  else if(d.dmode){const [id,k]=d.dmode.split('|');S.dons.find(x=>x.id===id).mode=k;touch();renderCost()}
   else if(d.ddel){S.dons=S.dons.filter(x=>x.id!==d.ddel);touch();renderCost()}
   else if(d.pm){S.penMode=d.pm;document.querySelectorAll('[data-pm]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pm===S.penMode));touch()}
   else if(d.st){const [pid,k]=d.st.split('|');const p=S.people.find(x=>x.id===pid);p.st=k;touch();renderPeople()}
@@ -454,7 +467,7 @@ $('copyKakao').onclick=()=>copy(kakao(calc()),'카톡 안내문을 복사했어�
 $('copyTsv').onclick=()=>copy(tsv(calc()),'시트용 표를 복사했어요');
 $('reset').onclick=()=>{$('dlg').hidden=false};
 $('dlgNo').onclick=()=>{$('dlg').hidden=true};
-$('dlgYes').onclick=()=>{S={title:'행사 비용 정산',dep:0,pen:0,penMode:'reduce',pmv:2,dons:[],items:['버스대절비','뒤풀이'].map(name=>({id:uid(),name,cost:0})),cars:[],people:[],sample:false};
+$('dlgYes').onclick=()=>{S={title:'행사 비용 정산',dep:0,pen:0,penMode:'reduce',pmv:2,dons:[],lateN:0,latePaid:true,items:['버스대절비','뒤풀이'].map(name=>({id:uid(),name,cost:0})),cars:[],people:[],sample:false};
   $('title').value=S.title;save();$('dlg').hidden=true;show('cost');toast('새 정산을 시작합니다')};
 
 renderCost();
