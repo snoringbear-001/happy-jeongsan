@@ -47,6 +47,7 @@ header input{border:0;padding:0;height:auto;font-size:28px;font-weight:800;lette
     <div>총 부담액<b id="hCollect">-</b></div>
     <div id="hDepWrap">선입금 받은 돈<b id="hDep">-</b></div>
     <div id="hNetWrap">남은 정산액<b id="hNet">-</b></div>
+    <div id="hDonWrap">찬조금<b id="hDon">-</b></div>
   </div>
   <p class="sample" id="sampleNote">예시 데이터가 들어 있습니다. '새 정산 시작'으로 비울 수 있어요.</p>
 </header>
@@ -91,6 +92,10 @@ section[hidden]{display:none}
   <p class="note">선입금을 낸 사람은 ② 참석자에서 '선입금'을 켭니다. 참석을 취소한 사람은 상태를 '취소'(전액 환불)나 '늦은 취소'(페널티)로 바꾸면 1/n에서 빠집니다.</p>
   <div class="pmh">늦은 취소 페널티로 받은 돈</div>
   <div class="seg" id="pm"><button data-pm="reduce">참석자 부담 줄이기</button><button data-pm="fund">행산 기금으로 적립</button></div>
+  <h2>찬조금</h2>
+  <p class="note">찬조한 분과 금액을 넣고, 건마다 쓰임을 고르세요. 기본은 행산 기금 적립이고, '참석자 부담 줄이기'를 고르면 각자 부담 비율대로 나눠 깎아줍니다.</p>
+  <div id="dons" style="margin-top:10px"></div>
+  <button class="add" id="addDon">+ 찬조금 추가</button>
   <div style="margin-top:34px"><button id="reset" style="width:100%">새 정산 시작</button></div>
 </section>
 </div>
@@ -142,6 +147,8 @@ nav .cnt{font-size:13px;opacity:.75;margin-left:3px}
 .legs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:8px;font-size:13px;color:var(--mute)}
 .legs label{display:grid;gap:2px}
 .carbox .per{margin:8px 0 0 2px}
+.donbox{background:var(--card);border-radius:12px;padding:10px;margin-bottom:10px}
+.donbox .row{margin-bottom:8px}
 .drv{margin-top:8px;font-size:14px;font-weight:600}
 </style>
 <div class="wrap">
@@ -214,7 +221,7 @@ pre{white-space:pre-wrap;background:var(--card);border-radius:12px;padding:12px;
 <div class="toast" id="toast"></div>
 <div class="dlg" id="dlg" hidden><div>
   <b style="font-size:18px">새 정산을 시작할까요?</b>
-  <p class="note" style="font-size:15px">지금 입력한 항목·참석자·카풀이 모두 지워집니다. 선입금·페널티 금액 설정은 남겨둡니다.</p>
+  <p class="note" style="font-size:15px">지금 입력한 항목·참석자·카풀·선입금·취소 규정·찬조금이 모두 지워집니다.</p>
   <div class="btns"><button id="dlgYes">모두 지우기</button><button id="dlgNo">취소</button></div>
 </div></div>
 
@@ -233,7 +240,7 @@ function sample(){
   const people=m.map(([name,s])=>({id:uid(),name,on:Object.fromEntries(it.map((x,i)=>[x.id,s[i]==='O'])),go:'',back:''}));
   const car={id:uid(),driver:people[5].id,go:20000,back:20000};
   people[2].go=people[2].back=car.id;
-  return {title:'행사 비용 정산',dep:0,pen:0,penMode:'reduce',pmv:2,items:it,cars:[car],people,sample:true};
+  return {title:'행사 비용 정산',dep:0,pen:0,penMode:'reduce',pmv:2,dons:[],items:it,cars:[car],people,sample:true};
 }
 let S;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
@@ -244,6 +251,7 @@ S.people.forEach(p=>{if(p.go===undefined){p.go=p.back=p.car||'';delete p.car}});
 const LEGS=[['go','갈 때'],['back','올 때']];
 const dname=id=>{const d=S.people.find(x=>x.id===id);return d?d.name:'?'};
 S.dep=S.dep||0;S.pen=S.pen||0;if(S.pmv!==2){S.penMode='reduce';S.pmv=2}delete S.account;
+S.dons=Array.isArray(S.dons)?S.dons:[];
 S.people.forEach(p=>{p.st=p.st||'in';p.paid=!!p.paid});
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 
@@ -270,9 +278,11 @@ function calc(){
     return {p,exact,base:exact,carShare,pen,refund,dep:p.paid?S.dep:0,disc:0,parts};
   });
   const penTot=rows.reduce((a,x)=>a+x.pen,0),sumEx=rows.reduce((a,x)=>a+x.exact,0);
-  const reduce=S.penMode==='reduce'&&penTot>0&&sumEx>0;
+  const dons=S.dons.filter(d=>d.amt>0),donTot=dons.reduce((a,d)=>a+d.amt,0),donRed=dons.filter(d=>d.mode==='reduce').reduce((a,d)=>a+d.amt,0);
+  const pool=(S.penMode==='reduce'?penTot:0)+donRed;
+  const reduce=pool>0&&sumEx>0;
   rows.forEach(x=>{
-    if(reduce&&x.p.st==='in'){x.disc=Math.min(x.exact,penTot*x.exact/sumEx);x.exact-=x.disc}
+    if(reduce&&x.p.st==='in'){x.disc=Math.min(x.exact,pool*x.exact/sumEx);x.exact-=x.disc}
     x.charge=x.p.st==='in'?Math.ceil(x.exact/1000-1e-9)*1000:x.pen;
     x.net=x.charge-x.dep-x.refund});
   const common=items.reduce((a,i)=>a+i.cost,0),carpool=cars.reduce((a,c)=>a+c.charged,0);
@@ -284,14 +294,15 @@ function calc(){
     if(!d){if(c.total)warns.push('운전자가 정해지지 않은 차량이 있습니다');return}
     if(!c.dOk){if(c.total)warns.push(`카풀(${d.name}) 운전자가 취소 상태라 이 차량 비용은 정산에서 빠졌습니다`);return}
     for(const [k,lab] of LEGS){const l=c.leg[k];if(l.amt>0&&!l.n)warns.push(`카풀(${d.name}) ${lab} 탑승자가 없어 ${won(l.amt)}은 정산에서 빠졌습니다`)}});
-  if(S.penMode==='reduce'&&penTot>0&&!sumEx)warns.push('페널티를 나눌 참석자 부담이 없어 페널티는 기금으로 들어갑니다');
-  return {items,cars,rows,act,cost,common,carpool,charges,depTot,penTot,reduce,net,pos,neg,fund:charges-cost,warns};
+  if(pool>0&&!sumEx)warns.push('나눠 깎아줄 참석자 부담이 없어 페널티·찬조금은 기금으로 들어갑니다');
+  else if(pool>sumEx&&sumEx>0)warns.push(`페널티·찬조금이 참석자 부담보다 많아 남는 ${won(pool-sumEx)}은 기금으로 들어갑니다`);
+  return {items,cars,rows,act,cost,common,carpool,charges,depTot,penTot,reduce,dons,donTot,donRed,net,pos,neg,fund:charges+donTot-cost,warns};
 }
 
 function derived(){
   const r=calc();
   for(const [a,b,v] of [['hCost','bCost',r.cost],['hCollect','bCollect',r.charges],['hFund','bFund',r.fund]]){$(a).textContent=won(v);$(b).textContent=won(v)}
-  $('hDep').textContent=won(r.depTot);$('hNet').textContent=won(r.net);$('hDepWrap').hidden=!r.depTot;$('hNetWrap').hidden=!(r.depTot||r.carpool);
+  $('hDep').textContent=won(r.depTot);$('hNet').textContent=won(r.net);$('hDepWrap').hidden=!r.depTot;$('hDon').textContent=won(r.donTot);$('hDonWrap').hidden=!r.donTot;$('hNetWrap').hidden=!(r.depTot||r.carpool);
   $('sampleNote').hidden=!S.sample;
   const nc=r.rows.length-r.act.length;
   $('pcount').textContent=r.act.length+'명';$('tcount').textContent=r.act.length?r.act.length+'명':'';
@@ -317,6 +328,8 @@ function renderCost(){
     <div class="legs">${LEGS.map(([k,lab])=>`<label>${lab}<input data-cleg="${c.id}|${k}" inputmode="numeric" value="${c[k]?c[k].toLocaleString('ko-KR'):''}" placeholder="비용"></label>`).join('')}</div><div class="per" data-per="${c.id}"></div></div>`).join(''):'<p class="note">카풀이 없으면 비워두세요.</p>';
   $('depAmt').value=S.dep?S.dep.toLocaleString('ko-KR'):'';$('penAmt').value=S.pen?S.pen.toLocaleString('ko-KR'):'';
   document.querySelectorAll('[data-pm]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pm===S.penMode));
+  $('dons').innerHTML=S.dons.map(d=>`<div class="donbox"><div class="row"><input data-dname="${d.id}" value="${esc(d.name)}" placeholder="찬조한 분"><input data-damt="${d.id}" inputmode="numeric" value="${d.amt?d.amt.toLocaleString('ko-KR'):''}" placeholder="금액"><button class="x" data-ddel="${d.id}" aria-label="찬조금 삭제">×</button></div>
+    <div class="seg">${[['fund','행산 기금으로 적립'],['reduce','참석자 부담 줄이기']].map(([k,l])=>`<button data-dmode="${d.id}|${k}" aria-pressed="${d.mode===k}">${l}</button>`).join('')}</div></div>`).join('');
   derived();
 }
 function renderPeople(){
@@ -339,12 +352,12 @@ function renderResult(r){
   $('rwarn').innerHTML=r.warns.map(w=>`<div class="warn">${esc(w)}</div>`).join('');
   const fin=x=>x.net<0?'환급 '+won(-x.net):won(x.net);
   $('rbody').innerHTML=r.rows.map(x=>{const ded=x.dep+x.refund,sub=[x.dep?'선입금 '+won(x.dep):'',x.refund?'카풀 '+won(x.refund):''].filter(Boolean).join('<br>');
-    const c1=x.p.st==='in'?`${won(x.charge)}<span class="sub">1/n ${won(x.base)}${x.disc?`<br>페널티 차감 −${won(x.disc)}`:''}</span>`:(x.pen?`${won(x.pen)}<span class="sub">페널티</span>`:'-');
+    const c1=x.p.st==='in'?`${won(x.charge)}<span class="sub">1/n ${won(x.base)}${x.disc?`<br>${r.donRed&&(S.penMode==='reduce'&&r.penTot)?'찬조·페널티':r.donRed?'찬조금':'페널티'} 차감 −${won(x.disc)}`:''}</span>`:(x.pen?`${won(x.pen)}<span class="sub">페널티</span>`:'-');
     return `<tr class="${x.p.st==='in'?'':'cx'}"><td>${esc(x.p.name)}<span class="sub">${esc(x.parts.join('·')||'부담 없음')}</span></td><td>${c1}</td><td class="${ded?'r':''}">${ded?'−'+won(ded)+`<span class="sub">${sub}</span>`:'-'}</td><td class="${x.net<0?'r':'n'}">${fin(x)}</td></tr>`}).join('')+
     `<tr class="tot"><td><b>합계</b></td><td class="n">${won(r.charges)}</td><td class="${r.depTot+r.carpool?'r':''}">${r.depTot+r.carpool?'−'+won(r.depTot+r.carpool):'-'}</td><td class="n">${won(r.net)}</td></tr>`;
   $('recon').innerHTML=[
-    ['총 부담액'+(r.penTot?' (페널티 포함)':''),won(r.charges)],['실제 총비용'+(r.carpool?' (카풀비 포함)':''),'−'+won(r.cost)],['행산 기금',won(r.fund),1],
-    ...(r.depTot||r.carpool?[['',''],...(r.depTot?[['선입금 받은 돈',won(r.depTot)]]:[]),['정산 때 더 받을 돈','+'+won(r.pos)],['정산 때 돌려줄 돈','−'+won(r.neg)],['공동경비 지출'+(r.carpool?' (카풀비 제외)':''),'−'+won(r.common)],['행산 기금',won(r.fund),1]]:[])
+    ['총 부담액'+(r.penTot?' (페널티 포함)':''),won(r.charges)],...(r.donTot?[['찬조금','+'+won(r.donTot)]]:[]),['실제 총비용'+(r.carpool?' (카풀비 포함)':''),'−'+won(r.cost)],['행산 기금',won(r.fund),1],
+    ...(r.depTot||r.carpool?[['',''],...(r.depTot?[['선입금 받은 돈',won(r.depTot)]]:[]),...(r.donTot?[['찬조금 받은 돈','+'+won(r.donTot)]]:[]),['정산 때 더 받을 돈','+'+won(r.pos)],['정산 때 돌려줄 돈','−'+won(r.neg)],['공동경비 지출'+(r.carpool?' (카풀비 제외)':''),'−'+won(r.common)],['행산 기금',won(r.fund),1]]:[])
   ].map(([a,b,k])=>a?`<div class="${k?'k':''}"><span>${a}</span><b>${b}</b></div>`:'<hr>').join('');
   $('preview').textContent=kakao(r);
 }
@@ -353,6 +366,7 @@ function kakao(r){
   r.items.filter(i=>i.cost).forEach(i=>L.push(`· ${i.name} ${won(i.cost)} (${i.n}명, 1인 ${won(i.share)})`));
   r.cars.filter(c=>c.charged).forEach(c=>L.push(`· 카풀(${dname(c.driver)}) ${won(c.charged)}: `+LEGS.filter(([k])=>c.leg[k].n).map(([k,lab])=>`${lab} ${won(c.leg[k].amt)} (${c.leg[k].n}명, 1인 ${won(c.leg[k].share)})`).join(', ')));
   if(r.depTot)L.push(`· 선입금 1인 ${won(S.dep)} (${r.rows.filter(x=>x.dep).length}명 납부)`);
+  r.dons.forEach(d=>L.push(`· 찬조금 ${d.name||'익명'} ${won(d.amt)} → ${d.mode==='reduce'?'참석자 부담 차감':'행산 기금 적립'} (감사합니다)`));
   const nc=r.rows.length-r.act.length;
   if(nc)L.push(`· 참석 취소 ${nc}명`+(r.penTot?` (늦은 취소 페널티 ${won(r.penTot)} → ${r.reduce?'참석자 부담에서 차감':'행산 기금 적립'})`:''));
   L.push('','💰 개인별 정산 (천원 단위 올림)');
@@ -362,7 +376,7 @@ function kakao(r){
     const t=[x.p.st==='late'?'페널티 '+won(x.pen):won(x.charge)];
     if(x.dep)t.push('선입금 '+won(x.dep));if(x.refund)t.push('카풀 환급 '+won(x.refund));
     L.push(t.length>1?`${nm} ${t.join(' − ')} = ${res}`:`${nm} ${res}`)});
-  L.push('',`총 부담액 ${won(r.charges)} / 실제 총비용 ${won(r.cost)}`);
+  L.push('',`총 부담액 ${won(r.charges)}`+(r.donTot?` + 찬조금 ${won(r.donTot)}`:'')+` / 실제 총비용 ${won(r.cost)}`);
   if(r.depTot)L.push(`선입금 ${won(r.depTot)} 받음 → 남은 정산액 ${won(r.net)}`);
   L.push(`남는 ${won(r.fund)}은 행산 기금으로 입금합니다.`);
   return L.join('\n');
@@ -371,7 +385,7 @@ function tsv(r){
   const SL={in:'참석',cancel:'취소',late:'늦은 취소'};
   const h=['참석자','상태',...r.items.map(i=>i.name),'카풀 부담','1/n 금액','부담액','선입금','카풀 환급','최종 정산'];
   const rows=r.rows.map(x=>[x.p.name,SL[x.p.st],...r.items.map(i=>x.p.st==='in'&&x.p.on[i.id]?'O':'X'),Math.round(x.carShare),Math.round(x.base),x.charge,x.dep,x.refund,x.net]);
-  return [h,...rows,[],['실제 총비용(카풀 포함)',r.cost],['총 부담액',r.charges],['선입금 합계',r.depTot],['페널티 합계',r.penTot],['남은 정산액',r.net],['행산 기금',r.fund]].map(a=>a.join('\t')).join('\n');
+  return [h,...rows,[],['실제 총비용(카풀 포함)',r.cost],['총 부담액',r.charges],['선입금 합계',r.depTot],['페널티 합계',r.penTot],['찬조금 합계',r.donTot],['남은 정산액',r.net],['행산 기금',r.fund]].map(a=>a.join('\t')).join('\n');
 }
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),1800)}
 async function copy(text,msg){
@@ -394,6 +408,8 @@ document.addEventListener('input',e=>{const d=e.target.dataset;let el;
   if(d.iname){S.items.find(i=>i.id===d.iname).name=e.target.value;touch()}
   else if(d.icost){const v=num(e.target.value);S.items.find(i=>i.id===d.icost).cost=v;e.target.value=v?v.toLocaleString('ko-KR'):'';touch()}
   else if(d.cleg){const [cid,k]=d.cleg.split('|'),v=num(e.target.value);S.cars.find(c=>c.id===cid)[k]=v;e.target.value=v?v.toLocaleString('ko-KR'):'';touch()}
+  else if(d.dname){S.dons.find(x=>x.id===d.dname).name=e.target.value;touch()}
+  else if(d.damt){const v=num(e.target.value);S.dons.find(x=>x.id===d.damt).amt=v;e.target.value=v?v.toLocaleString('ko-KR'):'';touch()}
   else if(d.ppen){const v=num(e.target.value);S.people.find(p=>p.id===d.ppen).pen=v;e.target.value=v.toLocaleString('ko-KR');touch()}
   else if(d.pname){S.people.find(p=>p.id===d.pname).name=e.target.value;touch()}
 });
@@ -406,7 +422,9 @@ document.addEventListener('change',e=>{const d=e.target.dataset;
     if(p.go&&p.back)S.items.filter(isBus).forEach(i=>p.on[i.id]=false);touch();renderPeople()}
 });
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-  if(d.pm){S.penMode=d.pm;document.querySelectorAll('[data-pm]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pm===S.penMode));touch()}
+  if(d.dmode){const [id,k]=d.dmode.split('|');S.dons.find(x=>x.id===id).mode=k;touch();renderCost()}
+  else if(d.ddel){S.dons=S.dons.filter(x=>x.id!==d.ddel);touch();renderCost()}
+  else if(d.pm){S.penMode=d.pm;document.querySelectorAll('[data-pm]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pm===S.penMode));touch()}
   else if(d.st){const [pid,k]=d.st.split('|');const p=S.people.find(x=>x.id===pid);p.st=k;touch();renderPeople()}
   else if(d.paid){const p=S.people.find(x=>x.id===d.paid);p.paid=!p.paid;touch();renderPeople()}
   else if(d.allpaid){S.people.forEach(p=>p.paid=d.allpaid==='1');touch();renderPeople();toast(d.allpaid==='1'?'전원 선입금 납부로 표시':'전원 선입금 미납으로 표시')}
@@ -419,6 +437,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(d.pdel){S.people=S.people.filter(p=>p.id!==d.pdel);S.cars.forEach(c=>{if(c.driver===d.pdel)c.driver=''});touch();renderPeople()}
 });
 $('addItem').onclick=()=>{const i={id:uid(),name:'',cost:0};S.items.push(i);S.people.forEach(p=>p.on[i.id]=true);touch();renderCost();document.querySelector(`[data-iname="${i.id}"]`).focus()};
+$('addDon').onclick=()=>{const d={id:uid(),name:'',amt:0,mode:'fund'};S.dons.push(d);touch();renderCost();document.querySelector(`[data-dname="${d.id}"]`).focus()};
 $('addCar').onclick=()=>{S.cars.push({id:uid(),driver:'',go:0,back:0});touch();renderCost()};
 $('newp').addEventListener('submit',e=>{e.preventDefault();const n=$('newName').value.trim();if(!n)return;
   S.people.push({id:uid(),name:n,on:Object.fromEntries(S.items.map(i=>[i.id,true])),go:'',back:'',st:'in',paid:false});$('newName').value='';touch();renderPeople();$('newName').focus()});
@@ -435,8 +454,8 @@ $('copyKakao').onclick=()=>copy(kakao(calc()),'카톡 안내문을 복사했어�
 $('copyTsv').onclick=()=>copy(tsv(calc()),'시트용 표를 복사했어요');
 $('reset').onclick=()=>{$('dlg').hidden=false};
 $('dlgNo').onclick=()=>{$('dlg').hidden=true};
-$('dlgYes').onclick=()=>{S={title:'행사 비용 정산',dep:S.dep,pen:S.pen,penMode:S.penMode,pmv:2,items:['버스대절비','뒤풀이'].map(name=>({id:uid(),name,cost:0})),cars:[],people:[],sample:false};
-  $('title').value=S.title;save();$('dlg').hidden=true;show('cost')};
+$('dlgYes').onclick=()=>{S={title:'행사 비용 정산',dep:0,pen:0,penMode:'reduce',pmv:2,dons:[],items:['버스대절비','뒤풀이'].map(name=>({id:uid(),name,cost:0})),cars:[],people:[],sample:false};
+  $('title').value=S.title;save();$('dlg').hidden=true;show('cost');toast('새 정산을 시작합니다')};
 
 renderCost();
 }
